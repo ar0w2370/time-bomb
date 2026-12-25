@@ -1,3 +1,3 @@
 # Time Bomb
 
-Jeu de bluff solo contre 3 à 7 adversaires simulés. Ouvrir `index.html` dans un navigateur.
+Jeu de bluff de 4 à 8 joueurs, entre amis sur un seul téléphone ou contre l’ordinateur. Ouvrir `index.html` dans un navigateur.

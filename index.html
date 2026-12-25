@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Time Bomb solo</title>
-<meta name="claude:search" content="Jeu de bluff Time Bomb en français, jouable en solo contre 3 à 7 adversaires simulés. On reçoit un rôle secret, Sherlock ou Moriarty, on annonce ses câbles puis on coupe ceux des autres en évitant la bombe. Affiche victorienne jaune, noire et rouge avec portraits illustrés. Jeu de cartes à rôles cachés, déduction, comme Loup-Garou.">
+<title>Time Bomb</title>
+<meta name="claude:search" content="Jeu de bluff Time Bomb en français, de 4 à 8 joueurs : entre amis en se passant un seul téléphone, ou en solo, les places libres étant tenues par des adversaires simulés. On reçoit un rôle secret, Sherlock ou Moriarty, on annonce ses câbles puis on coupe ceux des autres en évitant la bombe. Affiche victorienne jaune, noire et rouge avec portraits illustrés. Jeu de cartes à rôles cachés, déduction, comme Loup-Garou.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chonburi&family=Asap:wght@400;600;700&display=swap">
 <style>
 :root{color-scheme:light;--y:#efb934;--k:#1d1716;--r:#c22a1f;--w:#fff6dc;--t:#17636a}
@@ -30,6 +30,7 @@ button.go{background:var(--r);border-color:var(--k);color:#fff}
 .c svg{display:block;width:100%;height:100%}
 .c:disabled{cursor:default}.cut .c.b:not(:disabled):hover{transform:translateY(-4px);background:var(--r)}
 .cut .c.b:not(:disabled){border-color:var(--r)}
+#names{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0 14px}input{font:16px Asap,sans-serif;width:100%;min-height:44px;padding:8px 10px;border:2px solid var(--k);border-radius:8px;background:var(--w);color:var(--k)}
 .f1{background:#a9dbc4}.f2{background:var(--r)}.f0{background:#ddd2b5}
 #me{margin-top:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px}
 #me .cards{max-width:360px}
@@ -52,7 +53,7 @@ details{margin:14px 0}summary{cursor:pointer;font-weight:600;min-height:44px;pad
 <div><h1>Time Bomb</h1>
 <p><b class="S">Sherlock</b> doit trouver tous les câbles de désamorçage. <b class="M">Moriarty</b> doit faire sauter Big Ben, ou gagner du temps.</p>
 <p>À chaque manche : regarde tes cartes, annonce tes câbles (vrai ou bluff), puis coupez à tour de rôle. Celui qu’on coupe prend la pince. Quatre manches, pas une de plus.</p>
-<b>Nombre de joueurs</b><div class="row" id="nb"></div><button class="go" id="start">Jouer</button></div>
+<b>Nombre de joueurs</b><div class="row" id="nb"></div><b>Qui joue ?</b><p>Un prénom par ami, sur un seul téléphone qu’on se passe. Une place vide est jouée par l’ordinateur.</p><div id="names"></div><button class="go" id="start">Jouer</button></div>
 </section>
 <section id="game" hidden><div id="bar"></div><div id="msg" role="status"></div><div id="seats"></div><div id="me"></div>
 <details><summary>Journal de la partie</summary><ol id="log"></ol></details></section>
@@ -60,7 +61,10 @@ details{margin:14px 0}summary{cursor:pointer;font-weight:600;min-height:44px;pad
 const $=i=>document.getElementById(i),R=Math.random,pl=(n,s)=>n+' '+s+(n>1?'s':'');
 const NAMES=['Toi','Ada','Barnabé','Célestine','Dorian','Edith','Firmin','Gaspard'];
 const shuf=a=>{for(let i=a.length-1;i>0;i--){const j=R()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
-let G={phase:'setup',n:5},timer;
+const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
+let saved=[];try{saved=JSON.parse(localStorage.getItem('tb-names'))||[]}catch{}
+let G={phase:'setup',n:5,names:saved},timer,passAt=0;
+const nm=i=>G.P[i].name,solo=()=>G.P.filter(p=>p.human).length==1,mine=()=>G.P[G.turn].human;
 const FACE=[
 '<svg viewBox="0 0 40 60"><path d="M12 0q-8 20 8 30t6 30" stroke="#83765c" stroke-width="5" fill="none"/></svg>',
 '<svg viewBox="0 0 40 60"><path d="M20 0v22l-6 5M20 60V38l6-5" stroke="#17636a" stroke-width="6" fill="none"/><path d="M6 30h6M28 30h6" stroke="#1d1716" stroke-width="3"/></svg>',
@@ -73,31 +77,34 @@ const left=p=>p.cards.filter(c=>!c.up).length,cnt=(p,k)=>p.cards.filter(c=>c.k==
 const shown=(p,k)=>p.cards.filter(c=>c.up&&c.k==k).length;
 
 function newGame(){
-  const n=G.n,roles=shuf((n<6?'SSSMM':n==6?'SSSSMM':'SSSSSMMM').split(''));
-  G={n,phase:'look',round:1,found:0,cuts:0,turn:R()*n|0,log:[],msg:'',pick:0,pb:false,
-    P:Array.from({length:n},(_,i)=>({role:roles[i],cards:[],sus:.35,claim:null,bomb:false})),
+  const n=G.n,names=G.names||[],hum=names.slice(0,n).map(x=>String(x||'').trim()).filter(Boolean);
+  try{localStorage.setItem('tb-names',JSON.stringify(names))}catch{}
+  if(hum.length<2)hum.splice(0,9,'Toi');
+  const roles=shuf((n<6?'SSSMM':n==6?'SSSSMM':'SSSSSMMM').split(''));
+  G={n,names,phase:'look',round:1,found:0,cuts:0,turn:R()*n|0,log:[],msg:'',pick:0,pb:false,
+    P:Array.from({length:n},(_,i)=>({role:roles[i],human:i<hum.length,name:hum[i]||NAMES[i],cards:[],sus:.35,claim:null,bomb:false})),
     deck:[2,...Array(n).fill(1),...Array(4*n-1).fill(0)]};
   deal();
 }
 function deal(){
   shuf(G.deck);const h=6-G.round;
   G.P.forEach((p,i)=>{p.cards=G.deck.slice(i*h,i*h+h).map(k=>({k,up:false}));p.claim=null;p.bomb=false;p.lied=false});
-  G.phase='look';G.cuts=0;G.pick=cnt(G.P[0],1);G.pb=false;
+  G.phase='look';G.cuts=0;G.view=0;G.seen=solo();G.pick=cnt(G.P[0],1);G.pb=false;
   say(`Manche ${G.round}. Regarde tes cartes, puis fais ton annonce.`);draw();
 }
 function announce(){
-  const me=G.P[0];me.claim=G.pick;me.bomb=G.pb;
-  G.P.forEach((p,i)=>{if(!i)return;const d=cnt(p,1),b=cnt(p,2);
+  const me=G.P[G.view];me.claim=G.pick;me.bomb=G.pb;me.had=[cnt(me,1),cnt(me,2)];
+  if(G.P[G.view+1]?.human){G.view++;G.seen=false;G.pick=cnt(G.P[G.view],1);G.pb=false;passAt=Date.now();draw();scrollTo(0,0);return}
+  G.P.forEach((p,i)=>{if(p.human)return;const d=cnt(p,1),b=cnt(p,2);
     if(p.role=='S'){p.claim=d;p.bomb=!!b&&R()<.75}
     else if(b)p.claim=Math.min(p.cards.length,Math.max(1,d+(R()<.5?1:0)));
     else{p.claim=d?(R()<.65?d-1:d):(R()<.45?1:0);p.bomb=!d&&R()<.08}
   });
-  me.had=[cnt(me,1),cnt(me,2)];
   G.P.forEach(p=>shuf(p.cards));G.phase='cut';
-  G.log.push('Annonces : '+G.P.map((p,i)=>NAMES[i]+' '+p.claim+(p.bomb?' + bombe':'')).join(', '));
+  G.log.push('Annonces : '+G.P.map((p,i)=>nm(i)+' '+p.claim+(p.bomb?' + bombe':'')).join(', '));
   G.msg=turnText();step();
 }
-const turnText=()=>G.turn?`${NAMES[G.turn]} tient la pince…`:'À toi de couper : touche une carte cachée d’un adversaire.';
+const turnText=()=>!mine()?`${nm(G.turn)} tient la pince…`:(solo()?'À toi':nm(G.turn)+', à toi')+' de couper : touche une carte cachée d’un adversaire.';
 /* Les adversaires ne raisonnent que sur l'information publique et leur propre rôle. */
 function choose(me){
   const P=G.P,rem=G.n-G.found,sum=P.reduce((s,p)=>s+Math.max(0,p.claim-shown(p,1)),0)||1;
@@ -113,7 +120,7 @@ function cut(t,ci){
   const p=G.P[t],c=p.cards[ci],from=G.turn;if(G.phase!='cut'||!c||c.up||t==from)return;
   if(p.bomb)G.P[from].sus=Math.min(.95,G.P[from].sus+.2);
   c.up=true;G.cuts++;
-  const act=from?`${NAMES[from]} coupe chez ${t?NAMES[t]:'toi'}`:`Tu coupes chez ${NAMES[t]}`;
+  const act=from||!solo()?`${nm(from)} coupe chez ${t||!solo()?nm(t):'toi'}`:`Tu coupes chez ${nm(t)}`;
   if(c.k==1)G.found++;
   if(!p.lied&&(shown(p,1)>p.claim||shown(p,0)>p.cards.length-p.claim)){p.lied=true;p.sus=Math.min(.95,p.sus+.35)}
   else if(c.k==1)p.sus=Math.max(.05,p.sus-.12);
@@ -129,35 +136,39 @@ function cut(t,ci){
 function end(w,t){G.phase='end';G.win=w;say(t);draw()}
 function step(){
   draw();clearTimeout(timer);
-  if(G.phase=='cut'&&G.turn)timer=setTimeout(()=>{const t=choose(G.turn),o=G.P[t].cards.map((c,i)=>c.up?-1:i).filter(i=>i>=0);cut(t,o[R()*o.length|0])},1900);
+  if(G.phase=='cut'&&!mine())timer=setTimeout(()=>{const t=choose(G.turn),o=G.P[t].cards.map((c,i)=>c.up?-1:i).filter(i=>i>=0);cut(t,o[R()*o.length|0])},1900);
 }
 function next(){G.deck=G.P.flatMap(p=>p.cards.filter(c=>!c.up).map(c=>c.k));G.round++;deal()}
 const roleName=r=>r=='S'?'<b class="S">Sherlock</b>':'<b class="M">Moriarty</b>';
 const LBL=['câble neutre','câble de désamorçage','bombe'];
-const cards=(p,i)=>'<div class="cards">'+p.cards.map((c,j)=>{const v=c.up||G.phase=='end'||(!i&&G.phase=='look');
-  return `<button class="c ${v?'f'+c.k:'b'}" data-t="${i}" data-c="${j}" aria-label="${v?LBL[c.k]:'Carte cachée '+(j+1)+', '+NAMES[i]}" ${!v&&i&&G.phase=='cut'&&!G.turn?'':'disabled'} ${v&&!c.up&&G.phase=='end'?'style="opacity:.5"':''}>${v?FACE[c.k]:BACK}</button>`}).join('')+'</div>';
-const claim=p=>p.claim==null?'Réfléchit…':`Annonce ${pl(p.claim,'câble')}${p.bomb?' et <b class="M">la bombe</b>':''}`;
+const cards=(p,i)=>'<div class="cards">'+p.cards.map((c,j)=>{const v=c.up||G.phase=='end'||(i==G.view&&G.seen&&G.phase=='look');
+  return `<button class="c ${v?'f'+c.k:'b'}" data-t="${i}" data-c="${j}" aria-label="${v?LBL[c.k]:'Carte cachée '+(j+1)+', '+esc(nm(i))}" ${!v&&i!=G.turn&&G.phase=='cut'&&mine()?'':'disabled'} ${v&&!c.up&&G.phase=='end'?'style="opacity:.5"':''}>${v?FACE[c.k]:BACK}</button>`}).join('')+'</div>';
+const claim=p=>p.claim==null||G.phase=='look'?'Réfléchit…':`Annonce ${pl(p.claim,'câble')}${p.bomb?' et <b class="M">la bombe</b>':''}`;
 function draw(){
   const s=G.phase=='setup';$('setup').hidden=!s;$('game').hidden=s;
   $('nb').innerHTML=[4,5,6,7,8].map(n=>`<button data-n="${n}" aria-pressed="${n==G.n}">${n}</button>`).join('');
-  if(s)return;
-  const E=G.phase=='end',me=G.P[0],cl=i=>i==G.turn&&!E&&G.phase!='look'?'on':'';
+  if(s){const f=document.activeElement?.id;$('names').innerHTML=Array.from({length:G.n},(_,i)=>`<input id="nm${i}" data-i="${i}" maxlength="14" autocomplete="off" aria-label="Prénom du joueur ${i+1}" placeholder="Joueur ${i+1}" value="${esc(G.names?.[i]||'')}">`).join('');f&&$(f)?.focus();return}
+  const E=G.phase=='end',one=solo(),me=G.P[one?0:G.view],look=G.phase=='look',cl=i=>i==G.turn&&!E&&G.phase!='look'?'on':'';
   $('bar').innerHTML=`<span>Manche <b>${G.round}/4</b></span><span>Câbles trouvés <b>${G.found}/${G.n}</b></span><span>Coupes restantes <b>${G.n-G.cuts}</b></span>`;
-  $('msg').textContent=G.phase=='cut'&&!G.turn&&G.cuts?G.msg+' À toi de couper.':G.msg;
-  $('seats').className=G.phase=='cut'&&!G.turn?'cut':'';
-  $('seats').innerHTML=G.P.map((p,i)=>i?`<div class="seat ${cl(i)}"><div class="who">${face(i)}<div><b>${NAMES[i]}</b><small>${E?roleName(p.role):claim(p)}</small></div></div>${cards(p,i)}</div>`:'').join('');
+  $('msg').textContent=G.phase=='cut'&&mine()&&G.cuts?G.msg+(one?' À toi':` ${nm(G.turn)}, à toi`)+' de couper.':G.msg;
+  $('seats').hidden=look&&!one;
+  $('seats').className=G.phase=='cut'&&mine()?'cut':'';
+  $('seats').innerHTML=G.P.map((p,i)=>i||!one?`<div class="seat ${cl(i)}"><div class="who">${face(i)}<div><b>${esc(nm(i))}</b><small>${E?roleName(p.role):claim(p)}</small></div></div>${cards(p,i)}</div>`:'').join('');
   let a='';
-  if(G.phase=='look')a=`<b>Combien de câbles annonces-tu ?</b><div class="row">${me.cards.map((_,i)=>i).concat(me.cards.length).map(i=>`<button data-k="${i}" aria-pressed="${i==G.pick}">${i}</button>`).join('')}</div><div class="row"><button id="pb" aria-pressed="${G.pb}">J’ai la bombe</button><button class="go" id="ok">Annoncer</button></div>`;
+  if(look)a=`<b>Combien de câbles annonces-tu ?</b><div class="row">${me.cards.map((_,i)=>i).concat(me.cards.length).map(i=>`<button data-k="${i}" aria-pressed="${i==G.pick}">${i}</button>`).join('')}</div><div class="row"><button id="pb" aria-pressed="${G.pb}">J’ai la bombe</button><button class="go" id="ok">Annoncer</button></div>`;
   else if(G.phase=='pause')a=`<p>Fin de la manche. Les cartes restantes sont mélangées et redistribuées.</p><button class="go" id="nx">Manche ${G.round+1}</button>`;
-  else if(E)a=`<h2>${G.win==me.role?'Tu as gagné':'Tu as perdu'}</h2><div class="row"><button class="go" id="re">Rejouer</button><button id="menu">Changer le nombre de joueurs</button></div>`;
-  else a=`<p>${claim(me).replace('Annonce','Tu as annoncé')}.</p><p>En vrai, tu avais ${pl(me.had[0],'câble')}${me.had[1]?' et la bombe':''}. Tes cartes sont mélangées.</p>`;
-  $('me').className=cl(0);
-  $('me').innerHTML=`<div><h2>Tu es ${roleName(me.role)}</h2><small>${me.role=='S'?'Trouve tous les câbles, évite la bombe.':'Fais couper la bombe, ou laisse filer le temps.'}</small>${cards(me,0)}</div><div>${a}</div>`;
-  $('log').innerHTML=G.log.map(x=>`<li>${x}</li>`).join('');
+  else if(E)a=`<h2>${!one?(G.win=='S'?'Sherlock gagne':'Moriarty gagne'):G.win==me.role?'Tu as gagné':'Tu as perdu'}</h2><div class="row"><button class="go" id="re">Rejouer</button><button id="menu">Changer les joueurs</button></div>`;
+  else if(one)a=`<p>${claim(me).replace('Annonce','Tu as annoncé')}.</p><p>En vrai, tu avais ${pl(me.had[0],'câble')}${me.had[1]?' et la bombe':''}. Tes cartes sont mélangées.</p>`;
+  $('me').className=one?cl(0):'';$('me').hidden=!a;
+  if(look&&!G.seen)$('me').innerHTML=`<div><h2>Passe le téléphone à ${esc(me.name)}</h2><p>Les autres, regardez ailleurs.</p><button class="go" id="see">Je suis ${esc(me.name)}</button></div>`;
+  else if(!one&&!look)$('me').innerHTML=`<div>${a}</div>`;
+  else $('me').innerHTML=`<div><h2>${one?'Tu':esc(me.name)+', tu'} es ${roleName(me.role)}</h2><small>${me.role=='S'?'Trouve tous les câbles, évite la bombe.':'Fais couper la bombe, ou laisse filer le temps.'}</small>${cards(me,G.P.indexOf(me))}</div><div>${a}</div>`;
+  $('log').innerHTML=G.log.map(x=>`<li>${esc(x)}</li>`).join('');
 }
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;const d=b.dataset;
-  if(d.n){G.n=+d.n;draw()}else if(d.k){G.pick=+d.k;draw()}else if(d.t){if(!G.turn)cut(+d.t,+d.c)}
-  else({start:newGame,re:newGame,ok:announce,nx:next,pb(){G.pb=!G.pb;draw()},menu(){G={phase:'setup',n:G.n};draw()}})[b.id]?.()});
-const boot=d=>{if(d?.phase)G=d;step()},hot=window.claude?.hot;
+  if(d.n){G.n=+d.n;draw()}else if(d.k){G.pick=+d.k;draw()}else if(d.t){if(mine())cut(+d.t,+d.c)}
+  else({start:newGame,re:newGame,ok:announce,nx:next,see(){if(Date.now()-passAt>600){G.seen=true;draw()}},pb(){G.pb=!G.pb;draw()},menu(){G={phase:'setup',n:G.n,names:G.names};draw()}})[b.id]?.()});
+document.addEventListener('input',e=>{const i=e.target.dataset.i;if(i!=null){(G.names??=[])[i]=e.target.value}});
+const boot=d=>{if(d?.phase&&(!d.P||d.P[0].name)){G=d;if(G.P&&!solo())G.seen=false}step()},hot=window.claude?.hot;
 hot?.snapshot?.(()=>G);hot?.ready?hot.ready(boot):boot(hot?.data);
 }</script></body></html>
